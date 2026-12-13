@@ -1,0 +1,16 @@
+{
+  "name": "dusk-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "prettier": "3.3.3"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
