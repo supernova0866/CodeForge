@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dusk Editor</title>
+<meta name="claude:search" content="A lightweight code editor for HTML, CSS and JavaScript with a dark theme, file tree, line numbers, syntax highlighting and Prettier auto-formatting. Talks to a local Python server to edit real files in workspaces and set a Discord rich presence.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0f111a;--panel:#141722;--line:#222638;--ink:#cdd6f4;--mut:#656d8c;--acc:#89b4fa;--acc2:#cba6f7;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--ink);font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body:not(.srv) .srv-only{display:none!important}
+.top{display:flex;align-items:flex-end;gap:6px;padding:8px 10px 0;background:var(--panel);border-bottom:1px solid var(--line)}
+.tabs{display:flex;align-items:flex-end;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.tab{position:relative;display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px 8px 0 0;color:var(--mut);cursor:pointer;white-space:nowrap}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected=true]{color:var(--ink);background:var(--bg)}
+.tab[aria-selected=true]::after{content:"";position:absolute;left:10px;right:10px;top:0;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.x{border:0;background:none;color:inherit;opacity:.5;cursor:pointer;padding:0 2px;font:inherit}
+.x:hover{opacity:1}
+.add,.btn{border:1px solid var(--line);background:#1a1e2d;color:var(--ink);border-radius:8px;padding:5px 11px;font:inherit;cursor:pointer;margin-bottom:6px}
+.add:hover,.btn:hover{border-color:var(--acc)}
+.nn{width:110px;margin-bottom:6px;background:#0f111a;border:1px solid var(--acc);border-radius:6px;color:var(--ink);padding:4px 8px;font:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible,.tab:focus-visible,.row:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+.main{flex:1;min-height:0;display:flex}
+.side{width:250px;flex:none;display:flex;flex-direction:column;background:var(--panel);border-right:1px solid var(--line);min-width:0}
+.side.off{display:none}
+.sh{display:flex;gap:6px;padding:8px}
+.sh select{flex:1;min-width:0;background:#0f111a;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 6px;font:inherit}
+.sb{display:flex;gap:4px;padding:0 8px 8px;border-bottom:1px solid var(--line)}
+.sm{padding:3px 8px;margin:0;font-size:12px}
+.tree{flex:1;overflow:auto;padding:6px 0;scrollbar-width:thin;scrollbar-color:#2b3048 transparent}
+.row{display:flex;align-items:center;gap:4px;height:24px;padding-right:8px;cursor:pointer;color:#a6adc8;white-space:nowrap;user-select:none}
+.row:hover{background:rgba(137,180,250,.06)}
+.row.sel{background:rgba(137,180,250,.12)}
+.row.act{color:var(--ink);box-shadow:inset 2px 0 var(--acc)}
+.row i{width:12px;flex:none;text-align:center;font-style:normal;color:var(--mut);font-size:10px}
+.row b{font-weight:400;overflow:hidden;text-overflow:ellipsis}
+.row.dir b{color:var(--ink)}
+.hint{padding:10px 12px;color:var(--mut);font-size:12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.cm{position:fixed;z-index:9;background:#1a1e2d;border:1px solid var(--line);border-radius:8px;padding:4px;min-width:150px;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.cm div{padding:6px 10px;border-radius:5px;cursor:pointer}
+.cm div:hover{background:rgba(137,180,250,.15)}
+
+.ed{flex:1;min-width:0;min-height:0;display:flex;position:relative;--cy:14px;font:14px/22px "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-ligatures:none;tab-size:2}
+.gut{position:relative;flex:none;width:58px;overflow:hidden;border-right:1px solid var(--line);color:var(--mut)}
+#nums{position:absolute;top:0;right:12px;margin:0;padding:14px 0 40vh;text-align:right;white-space:pre;font:inherit}
+.cur,.curg{position:absolute;left:0;right:0;top:var(--cy);height:22px;pointer-events:none;background:rgba(137,180,250,.07)}
+.pane{position:relative;flex:1;min-width:0;overflow:hidden}
+#hl,#ta{margin:0;padding:14px 16px 40vh;font:inherit;letter-spacing:0;tab-size:2;white-space:pre}
+#hl{position:absolute;top:0;left:0;pointer-events:none;color:var(--ink);will-change:transform}
+#ta{position:absolute;inset:0;width:100%;height:100%;border:0;outline:0;resize:none;overflow:auto;background:transparent;color:transparent;-webkit-text-fill-color:transparent;caret-color:#f5e0dc;scrollbar-color:#2b3048 transparent}
+#ta::selection{background:rgba(137,180,250,.3)}
+.c{color:#6c7392}.s{color:#a6e3a1}.n{color:#fab387}.k{color:#cba6f7}.f{color:#89b4fa}.o{color:#89dceb}
+.tg{color:#f38ba8}.at{color:#f9e2af}.pr{color:#89dceb}.cl{color:#f9e2af}.idn{color:#fab387}.ps{color:#cba6f7}.ar{color:#cba6f7}.p{color:#9399b2}
+.st{display:flex;align-items:center;gap:16px;padding:6px 12px;background:var(--panel);border-top:1px solid var(--line);color:var(--mut);font-size:12px}
+.sp{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sw{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--ink)}
+.sw input{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:30px;height:17px;margin:0;border-radius:99px;background:#2a2f45;cursor:pointer;transition:background .15s}
+.sw input::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#cdd6f4;transition:transform .15s}
+.sw input:checked{background:linear-gradient(90deg,var(--acc),var(--acc2))}
+.sw input:checked::after{transform:translateX(13px)}
+
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:18px;width:min(480px,92vw);max-height:90vh;overflow:auto}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h3{margin:0 0 6px;font-size:15px}
+.mut{color:var(--mut);font-size:12px;margin:0 0 12px}
+.mut code{color:var(--acc)}
+.fld{display:grid;gap:3px;margin-bottom:10px;font-size:12px;color:var(--mut)}
+.fld input{background:#0f111a;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:13px system-ui,sans-serif}
+.fld input:focus{border-color:var(--acc)}
+.dr{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.dr .btn{margin:0}
+.pri{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#0f111a;border:0;font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="top"><button class="add" id="tg" title="Toggle sidebar (Ctrl/Cmd+B)" aria-label="Toggle sidebar">&#9776;</button><div class="tabs" id="tabs" role="tablist"></div><button class="add" id="add" aria-label="New file">+</button><button class="btn srv-only" id="rpcb" title="Discord rich presence settings">Discord</button><button class="btn" id="fmt" title="Format (Ctrl/Cmd+S or Alt+Shift+F)">Format</button></div>
+<div class="main">
+  <aside class="side" id="side">
+    <div class="sh srv-only"><select id="wsel" aria-label="Workspace"></select><button class="btn sm" id="wopen" title="Open an existing folder as a workspace">Open…</button><button class="btn sm" id="wnew" title="Create a new folder and use it as a workspace">New…</button></div>
+    <div class="sb"><button class="btn sm" id="nf">+ File</button><button class="btn sm ws-only" id="nd">+ Folder</button><button class="btn sm ws-only" id="rf" title="Refresh">&#8635;</button><button class="btn sm ws-only" id="wrm" title="Remove workspace from the list (files stay on disk)">&#10005;</button></div>
+    <div class="tree" id="tree"></div>
+    <div class="hint" id="hint"></div>
+  </aside>
+  <div class="ed" id="ed">
+    <div class="gut"><div class="curg"></div><pre id="nums" aria-hidden="true"></pre></div>
+    <div class="pane"><div class="cur"></div><pre id="hl" aria-hidden="true"></pre><textarea id="ta" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Code editor"></textarea></div>
+  </div>
+</div>
+<div class="st"><span id="lang"></span><span id="pos"></span><span>Spaces: 2</span><span class="sp" id="msg" aria-live="polite"></span><span id="rpcs"></span><label class="sw"><input type="checkbox" id="af">Auto-format</label></div>
+
+<dialog id="dlg">
+  <h3>Discord rich presence</h3>
+  <p class="mut">Needs the Discord desktop app running and an application at discord.com/developers (its Application ID goes below). Use <code>{file}</code> <code>{path}</code> <code>{workspace}</code> <code>{lang}</code> <code>{line}</code> in any text. Image keys are asset names you upload under Rich Presence in your app. Discord only accepts an update every 15 seconds.</p>
+  <div id="rpcf"></div>
+  <div class="dr"><button class="btn" id="rc">Cancel</button><button class="btn pri" id="rs">Save</button></div>
+</dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+const E=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const sp=(c,t)=>`<span class="${c}">${t}</span>`;
+const enc=encodeURIComponent;
+
+const RJS=/(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\[\s\S]|[^`\\])*`?)|(\b0x[\da-fA-F]+\b|\b\d[\d_]*\.?\d*(?:e[+-]?\d+)?\b)|(\b(?:const|let|var|function|return|if|else|for|while|do|switch|case|break|continue|new|class|extends|import|export|from|default|async|await|try|catch|finally|throw|typeof|instanceof|in|of|this|super|yield|delete|void|static)\b)|(\b(?:true|false|null|undefined|NaN|Infinity)\b)|([A-Za-z_$][\w$]*)(?=\s*\()|([=+\-*\/%<>!&|?:]+)/g;
+function hlJS(s){let o='',l=0,m;RJS.lastIndex=0;
+  while((m=RJS.exec(s))){o+=E(s.slice(l,m.index));l=RJS.lastIndex;const t=E(m[0]);
+    o+=m[1]?sp('c',t):m[2]?sp('s',t):m[3]||m[5]?sp('n',t):m[4]?sp('k',t):m[6]?sp('f',t):sp('o',t)}
+  return o+E(s.slice(l))}
+
+const RCS=/(\/\*[\s\S]*?(?:\*\/|$))|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(@[\w-]+)|(#[\da-fA-F]{3,8}\b)|(\d*\.?\d+(?:%|[a-zA-Z]+)?)|([{};])|([\w-]+)/g;
+function hlCSS(s){let o='',l=0,m,st=[],pre='';RCS.lastIndex=0;
+  while((m=RCS.exec(s))){const gap=s.slice(l,m.index);o+=E(gap);pre+=gap;l=RCS.lastIndex;const t=E(m[0]),top=st[st.length-1];
+    if(m[1])o+=sp('c',t);
+    else if(m[2]){o+=sp('s',t);pre+=m[0]}
+    else if(m[3]){o+=sp('ar',t);pre+=m[0]}
+    else if(m[4])o+=sp('n',t);
+    else if(m[5])o+=top==='r'?sp('n',t):t;
+    else if(m[6]){o+=sp('p',t);
+      if(m[0]==='{')st.push(/^\s*@(?:media|supports|layer|container|document|keyframes|-webkit-keyframes)/.test(pre)?'g':'r');
+      else if(m[0]==='}')st.pop();
+      pre=''}
+    else{const prev=s[m.index-1];
+      if(top==='r')o+=/^\s*:/.test(s.slice(l,l+40))?sp('pr',t):t;
+      else if(/^\s*@/.test(pre))o+=t;
+      else o+=sp(prev==='.'?'cl':prev==='#'?'idn':prev===':'?'ps':'tg',t);
+      pre+=m[0]}}
+  return o+E(s.slice(l))}
+
+const RHT=/(<\!--[\s\S]*?(?:-->|$))|(<\!doctype[^>]*>?)|<(script|style)\b([^>]*)>([\s\S]*?)(<\/\3\s*>|$)|(<\/?[a-zA-Z][^>]*>?)/gi;
+function tag(t){const m=/^(<\/?)([\w:-]*)([\s\S]*?)(\/?>?)$/.exec(t);
+  return E(m[1])+sp('tg',E(m[2]))+E(m[3]).replace(/([\w:@.-]+)(\s*=\s*)?("[^"]*"?|'[^']*'?|[^\s"'>]+)?/g,(x,a,q,v)=>sp('at',a)+(q||'')+(v?sp('s',v):''))+m[4]}
+function hlHTML(s){let o='',l=0,m;RHT.lastIndex=0;
+  while((m=RHT.exec(s))){o+=E(s.slice(l,m.index));l=RHT.lastIndex;
+    if(m[1]||m[2])o+=sp('c',E(m[0]));
+    else if(m[3])o+=tag('<'+m[3]+m[4]+'>')+(m[3].toLowerCase()==='style'?hlCSS(m[5]):hlJS(m[5]))+(m[6]?tag(m[6]):'');
+    else o+=tag(m[7])}
+  return o+E(s.slice(l))}
+
+const HL={html:hlHTML,css:hlCSS,js:hlJS,json:hlJS,ts:hlJS},PARSER={html:'html',css:'css',js:'babel',json:'json'},NAMES={html:'HTML',css:'CSS',js:'JavaScript',json:'JSON',ts:'TypeScript'};
+const ALIAS={htm:'html',mjs:'js',cjs:'js',jsx:'js',tsx:'ts',jsonc:'json'};
+const VOID=/^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i;
+const PAIRS={'(':')','[':']','{':'}','"':'"',"'":"'",'`':'`'};
+
+const SH='<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8">\n    <title>Hello</title>\n    <link rel="stylesheet" href="style.css">\n  </head>\n  <body>\n    <h1 class="title">Hello, world</h1>\n    <button id="btn">Click me</button>\n    <script src="script.js"><\/script>\n  </body>\n</html>\n';
+const SC='.title {\n  font-family: system-ui, sans-serif;\n  color: #7c5cff;\n}\n\n@media (max-width: 600px) {\n  .title { font-size: 1.5rem; }\n}\n';
+const SJ='// a tiny example\nconst btn = document.getElementById("btn");\nlet clicks = 0;\n\nbtn.addEventListener("click", () => {\n  clicks += 1;\n  btn.textContent = `Clicked ${clicks} times`;\n});\n';
+
+const KEY='dusk-editor:v1';
+let S=null;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.files)&&s.files.length)S=s}catch(e){}
+if(!S)S={files:[{n:'index.html',c:SH},{n:'style.css',c:SC},{n:'script.js',c:SJ}],i:0,af:true};
+S.i=Math.min(Math.max(+S.i||0,0),S.files.length-1);
+S.tabs=S.tabs||{};S.ws=S.ws||[];
+const RDEF={enabled:false,client_id:'',details:'Editing {file}',state:'in {workspace}',large_image:'',large_text:'Dusk Editor',small_image:'',small_text:'',timer:true,btn_label:'',btn_url:''};
+S.rpc={...RDEF,...(S.rpc||{})};
+
+const ta=$('ta'),hl=$('hl'),nums=$('nums'),ed=$('ed');
+let srv=false,WS=null; // WS = active disk workspace, null = browser scratch
+let lines=0,raf=0,saveT=0,fmtT=0,sayT=0,actT=0,lastAct='',LN=1,silent=false;
+
+const L=()=>WS?WS.files:S.files;
+const IX=()=>WS?WS.i:S.i;
+const cur=()=>L()[IX()];
+const lang=()=>{const c=cur();if(!c)return'';const e=c.n.split('.').pop().toLowerCase();return ALIAS[e]||e};
+
+function persist(){
+  if(WS)S.tabs[WS.path]={open:WS.files.map(f=>f.p),i:WS.i};
+  clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},300)}
+function say(t){$('msg').textContent=t;clearTimeout(sayT);sayT=setTimeout(()=>{$('msg').textContent=''},2600)}
+function where(){const v=ta.value.slice(0,ta.selectionStart),ln=v.split('\n').length;
+  ed.style.setProperty('--cy',14+(ln-1)*22-ta.scrollTop+'px');
+  $('pos').textContent='Ln '+ln+', Col '+(v.length-v.lastIndexOf('\n'));
+  if(ln!==LN){LN=ln;pushActivity()}}
+function paint(){const v=ta.value,f=HL[lang()];hl.innerHTML=(f?f(v):E(v))+'\n';
+  const n=v.split('\n').length;if(n!==lines){lines=n;nums.textContent=Array.from({length:n},(_,i)=>i+1).join('\n')}
+  where()}
+function sync(){hl.style.transform=`translate(${-ta.scrollLeft}px,${-ta.scrollTop}px)`;nums.style.transform=`translateY(${-ta.scrollTop}px)`;where()}
+
+/* ---------- native layer (Tauri) ---------- */
+const T=window.__TAURI__,inv=(c,a)=>T.core.invoke(c,a);
+const msg=e=>(e&&e.message)||String(e);
+const J=(ws,rel)=>rel?ws.replace(/[\\/]+$/,'')+'/'+rel:ws;
+const IGNORE=new Set(['.git','node_modules','__pycache__','.DS_Store','.venv','venv']);
+
+/* ---------- tabs / files ---------- */
+function tabs(){const t=$('tabs');t.innerHTML='';const a=L();
+  a.forEach((f,i)=>{const d=document.createElement('div');d.className='tab';d.setAttribute('role','tab');d.tabIndex=0;d.setAttribute('aria-selected',i===IX());d.title=f.p||f.n;d.append((f.dirty?'\u25cf ':'')+f.n);
+    if(a.length>1||WS){const x=document.createElement('button');x.className='x';x.textContent='\u00d7';x.setAttribute('aria-label','Close '+f.n);x.onclick=e=>{e.stopPropagation();closeFile(i)};d.append(x)}
+    d.onclick=()=>openFile(i);d.onkeydown=e=>{if(e.key==='Enter')openFile(i)};t.append(d)})}
+function setLang(){$('lang').textContent=cur()?(NAMES[lang()]||'Plain text'):''}
+function openFile(i){if(WS)WS.i=i;else S.i=i;
+  const c=cur();ta.disabled=!c;ta.value=c?c.c:'';lines=0;ta.scrollTop=ta.scrollLeft=0;ta.setSelectionRange(0,0);
+  setLang();tabs();renderTree();paint();sync();persist();if(c)ta.focus();pushActivity()}
+function closeFile(i){const a=L(),f=a[i];
+  if(WS&&f.dirty){clearTimeout(f.t);save(f)}
+  const c=IX();a.splice(i,1);
+  openFile(a.length?(i<c?c-1:Math.min(c,a.length-1)):0)}
+function addScratch(){const inp=document.createElement('input');inp.className='nn';inp.placeholder='name.ext';
+  inp.onkeydown=e=>{if(e.key==='Enter'){const n=inp.value.trim();inp.remove();
+      if(/^[\w.-]+\.\w+$/.test(n)){let k=S.files.findIndex(f=>f.n===n);if(k<0){S.files.push({n,c:''});k=S.files.length-1}openFile(k)}}
+    else if(e.key==='Escape')inp.remove()};
+  inp.onblur=()=>inp.remove();$('tabs').append(inp);inp.focus()}
+const addFile=()=>WS?newItem('file'):addScratch();
+$('add').onclick=addFile;$('nf').onclick=addFile;
+
+/* ---------- saving (workspace files) ---------- */
+async function save(f){
+  if(!f||!f.p||!f.ws)return;const content=f.c;
+  try{await inv('write_file',{path:J(f.ws,f.p),content});if(f.c===content)f.dirty=false;say('Saved '+f.n)}
+  catch(e){say('Save failed: '+msg(e))}
+  tabs()}
+const flush=()=>WS?Promise.all(WS.files.filter(f=>f.dirty).map(f=>{clearTimeout(f.t);return save(f)})):Promise.resolve();
+window.addEventListener('beforeunload',e=>{if(WS&&WS.files.some(f=>f.dirty)){e.preventDefault();e.returnValue=''}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+
+/* ---------- file tree ---------- */
+async function loadDir(n){
+  const r=await inv('list_dir',{path:J(WS.path,n.rel)}),old=new Map((n.children||[]).map(c=>[c.name,c]));
+  const es=r.filter(e=>!IGNORE.has(e.name)).sort((a,b)=>(b.dir-a.dir)||a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  n.children=es.map(e=>{const t=e.dir?'dir':'file',o=old.get(e.name);return o&&o.type===t?o:{name:e.name,type:t,rel:n.rel?n.rel+'/'+e.name:e.name,children:null,open:false}});
+  await Promise.all(n.children.filter(c=>c.type==='dir'&&c.open).map(c=>loadDir(c)))}
+async function refreshTree(){try{await loadDir(WS.root)}catch(e){say(msg(e))}renderTree()}
+function nodeAt(rel){let n=WS.root;if(!rel)return n;for(const s of rel.split('/')){n=(n.children||[]).find(c=>c.name===s);if(!n)return null}return n}
+function selDir(){const n=nodeAt(WS.sel);return !n||!WS.sel?'':n.type==='dir'?n.rel:n.rel.split('/').slice(0,-1).join('/')}
+async function toggle(n){n.open=!n.open;if(n.open&&!n.children){try{await loadDir(n)}catch(e){say(msg(e));n.open=false}}renderTree()}
+
+function row(n,d,act,sel){const r=document.createElement('div');r.className='row'+(n.type==='dir'?' dir':'')+(act?' act':'')+(sel?' sel':'');r.style.paddingLeft=10+d*14+'px';r.tabIndex=0;
+  const i=document.createElement('i');i.textContent=n.type==='dir'?(n.open?'\u25be':'\u25b8'):'';const b=document.createElement('b');b.textContent=n.name;r.append(i,b);return r}
+function renderTree(){const t=$('tree');t.innerHTML='';
+  $('side').classList.toggle('sc',!WS);document.querySelectorAll('.ws-only').forEach(e=>e.style.display=WS?'':'none');
+  $('hint').textContent=WS?WS.path:srv?'Scratch files live in this browser only. Use \u201cOpen\u2026\u201d to edit a real folder.':'Browser-only mode. Use the desktop app to edit real files and use Discord presence.';
+  if(!WS){S.files.forEach((f,k)=>{const r=row({name:f.n,type:'file'},0,k===S.i);r.onclick=()=>openFile(k);r.onkeydown=e=>{if(e.key==='Enter')openFile(k)};t.append(r)});return}
+  const c=cur();
+  (function walk(n,d){for(const k of n.children||[]){
+    const r=row(k,d,c&&c.p===k.rel,WS.sel===k.rel);
+    r.onclick=()=>{WS.sel=k.rel;k.type==='dir'?toggle(k):openPath(k.rel)};
+    r.onkeydown=e=>{if(e.key==='Enter')r.onclick()};
+    r.oncontextmenu=e=>{e.preventDefault();WS.sel=k.rel;menu(e,k)};
+    t.append(r);if(k.type==='dir'&&k.open)walk(k,d+1)}})(WS.root,0)}
+$('tree').oncontextmenu=e=>{if(WS&&e.target===e.currentTarget){e.preventDefault();WS.sel='';menu(e,WS.root)}};
+
+const closeMenu=()=>{const m=$('cm');if(m)m.remove()};
+document.addEventListener('click',closeMenu);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMenu()});
+function menu(e,n){closeMenu();const m=document.createElement('div');m.className='cm';m.id='cm';
+  const it=(t,f)=>{const d=document.createElement('div');d.textContent=t;d.onclick=()=>{closeMenu();f()};m.append(d)};
+  it('New file',()=>newItem('file'));it('New folder',()=>newItem('dir'));
+  if(n.rel){it('Rename\u2026',()=>renameNode(n));it('Delete',()=>deleteNode(n))}
+  m.style.left=Math.min(e.clientX,innerWidth-170)+'px';m.style.top=Math.min(e.clientY,innerHeight-150)+'px';document.body.append(m)}
+
+async function openPath(rel){const w=WS,k=w.files.findIndex(f=>f.p===rel);if(k>=0)return openFile(k);
+  try{const c=await inv('read_file',{path:J(w.path,rel)});if(WS!==w)return;
+    w.files.push({n:rel.split('/').pop(),p:rel,ws:w.path,c,dirty:false});openFile(w.files.length-1)}
+  catch(e){say(msg(e))}}
+async function newItem(type){if(!WS)return;const base=selDir();
+  const nm=(prompt((type==='dir'?'New folder name':'New file name')+(base?' (in '+base+')':''))||'').trim().replace(/^\/+/,'');if(!nm)return;
+  if(nm.split('/').includes('..')){say('Invalid name');return}
+  const rel=(base?base+'/':'')+nm;
+  try{await inv('create_entry',{path:J(WS.path,rel),dir:type==='dir'});const n=nodeAt(base);if(n)n.open=true;await refreshTree();if(type==='file')openPath(rel)}
+  catch(e){say(msg(e))}}
+async function renameNode(n){const nm=(prompt('Rename to',n.name)||'').trim();if(!nm||nm===n.name||nm.split('/').includes('..'))return;
+  const parent=n.rel.split('/').slice(0,-1).join('/'),to=(parent?parent+'/':'')+nm;
+  try{await inv('rename_entry',{from:J(WS.path,n.rel),to:J(WS.path,to)});
+    WS.files.forEach(f=>{if(f.p===n.rel||f.p.startsWith(n.rel+'/')){f.p=to+f.p.slice(n.rel.length);f.n=f.p.split('/').pop()}});
+    if(WS.sel===n.rel)WS.sel=to;
+    await refreshTree();tabs();setLang();paint();persist();pushActivity()}
+  catch(e){say(msg(e))}}
+async function deleteNode(n){if(!confirm('Move '+n.name+' to the trash'+(n.type==='dir'?' with everything inside it':'')+'?'))return;
+  try{await inv('delete_entry',{path:J(WS.path,n.rel)});
+    const gone=f=>f.p===n.rel||f.p.startsWith(n.rel+'/'),c=cur();
+    WS.files.filter(gone).forEach(f=>{clearTimeout(f.t);f.dirty=false});
+    WS.files=WS.files.filter(f=>!gone(f));
+    WS.i=c&&!gone(c)?WS.files.indexOf(c):Math.max(0,Math.min(WS.i,WS.files.length-1));
+    WS.sel='';await refreshTree();openFile(WS.i)}
+  catch(e){say(msg(e))}}
+$('nd').onclick=()=>newItem('dir');
+$('rf').onclick=()=>refreshTree();
+
+/* ---------- workspaces (kept in localStorage) ---------- */
+const wname=p=>p.split(/[\\/]/).filter(Boolean).pop()||p;
+function fillSel(){const s=$('wsel');s.innerHTML='';
+  const o=(v,t,ti)=>{const e=document.createElement('option');e.value=v;e.textContent=t;if(ti)e.title=ti;s.append(e)};
+  o('','Scratch (browser)');S.ws.forEach(w=>o(w.path,w.name,w.path));s.value=WS?WS.path:''}
+async function setWs(path){
+  await flush();
+  if(!path){WS=null;S.lastWs=''}
+  else{
+    const w={path,name:wname(path),files:[],i:0,sel:'',root:{rel:'',name:'',type:'dir',open:true,children:null}};
+    WS=w;
+    try{await loadDir(w.root)}catch(e){say(msg(e));WS=null;fillSel();return openFile(S.i)}
+    const t=S.tabs[path];
+    if(t){for(const p of t.open||[]){try{const c=await inv('read_file',{path:J(path,p)});w.files.push({n:p.split('/').pop(),p,ws:path,c,dirty:false})}catch(e){}}
+      w.i=Math.max(0,Math.min(t.i||0,w.files.length-1))}
+    S.lastWs=path}
+  fillSel();openFile(WS?WS.i:S.i)}
+$('wsel').onchange=()=>setWs($('wsel').value);
+async function addWs(path){if(!S.ws.some(w=>w.path===path))S.ws.push({name:wname(path),path});persist();fillSel();await setWs(path)}
+$('wopen').onclick=async()=>{try{const p=await T.dialog.open({directory:true,title:'Open folder as workspace'});if(p)await addWs(p)}catch(e){say(msg(e))}};
+$('wnew').onclick=async()=>{try{
+  const p=await T.dialog.open({directory:true,title:'Choose where to create the workspace'});if(!p)return;
+  const nm=(prompt('New workspace folder name')||'').trim();if(!nm||/[\\/]/.test(nm)||nm==='.'||nm==='..')return;
+  const full=J(p,nm);await inv('create_entry',{path:full,dir:true});await addWs(full)}catch(e){say(msg(e))}};
+$('wrm').onclick=async()=>{if(!WS||!confirm('Remove \u201c'+WS.name+'\u201d from the list? Files stay on disk.'))return;
+  const p=WS.path;await flush();S.ws=S.ws.filter(w=>w.path!==p);delete S.tabs[p];await setWs('')};
+
+/* ---------- formatter ---------- */
+function ins(t){ta.focus();if(!document.execCommand('insertText',false,t)){ta.setRangeText(t,ta.selectionStart,ta.selectionEnd,'end');ta.dispatchEvent(new Event('input'))}}
+function replaceAll(text,off){const st=ta.scrollTop,sl=ta.scrollLeft;silent=true;ta.focus();ta.select();
+  if(!document.execCommand('insertText',false,text)){ta.value=text;ta.dispatchEvent(new Event('input'))}
+  silent=false;off=Math.max(0,Math.min(off,text.length));ta.setSelectionRange(off,off);ta.scrollTop=st;ta.scrollLeft=sl;sync()}
+
+let pready=null;
+const loadJs=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.append(s)});
+function prettierReady(){return pready||(pready=(async()=>{
+  const load=async b=>{await loadJs(b+'standalone.js');await Promise.all(['babel','estree','postcss','html'].map(n=>loadJs(b+'plugins/'+n+'.js')))};
+  try{await load('vendor/prettier/')}catch(e){await load('https://cdn.jsdelivr.net/npm/prettier@3.3.3/')}
+  return window.prettier})().catch(e=>{pready=null;throw e}))}
+async function format(manual){
+  const parser=PARSER[lang()];
+  if(!parser){if(manual)say('Nothing to format for this file type');return}
+  const before=ta.value;
+  let P;try{P=await prettierReady()}catch(e){if(manual)say('Couldn\u2019t load the formatter');return}
+  try{
+    const r=await P.formatWithCursor(before,{parser,plugins:Object.values(window.prettierPlugins),cursorOffset:ta.selectionStart,tabWidth:2,printWidth:90,singleQuote:true});
+    if(ta.value!==before)return;
+    if(r.formatted!==before)replaceAll(r.formatted,r.cursorOffset);
+    if(manual)say('Formatted')
+  }catch(e){if(manual)say('Can\u2019t format yet: there\u2019s a syntax error')}}
+$('fmt').onclick=()=>format(true).then(()=>WS&&save(cur()));
+$('af').checked=S.af;
+$('af').onchange=()=>{S.af=$('af').checked;persist();say(S.af?'Auto-format on':'Auto-format off')};
+
+ta.addEventListener('input',e=>{const f=cur();if(!f)return;f.c=ta.value;
+  if(WS){if(!f.dirty){f.dirty=true;tabs()}clearTimeout(f.t);f.t=setTimeout(()=>save(f),900)}
+  if(!raf)raf=requestAnimationFrame(()=>{raf=0;paint()});
+  persist();
+  if(!silent&&!e.isComposing){clearTimeout(fmtT);if(S.af)fmtT=setTimeout(()=>format(false),1400)}});
+ta.addEventListener('scroll',sync);
+['keyup','mouseup','focus'].forEach(n=>ta.addEventListener(n,where));
+document.addEventListener('selectionchange',()=>{if(document.activeElement===ta)where()});
+
+function indent(back){const v=ta.value,a=ta.selectionStart,b=ta.selectionEnd;
+  if(a===b&&!back)return ins('  ');
+  const s=v.lastIndexOf('\n',a-1)+1,e0=v.indexOf('\n',b),e=e0<0?v.length:e0;
+  const out=v.slice(s,e).split('\n').map(l=>back?l.replace(/^ {1,2}/,''):'  '+l).join('\n');
+  ta.setSelectionRange(s,e);ins(out);ta.setSelectionRange(s,s+out.length)}
+function enter(){const v=ta.value,a=ta.selectionStart,b=ta.selectionEnd,ls=v.lastIndexOf('\n',a-1)+1,
+    ind=/^[ \t]*/.exec(v.slice(ls,a))[0],p=v[a-1],n=v[b],open=!!p&&'{[('.includes(p),
+    tg=lang()==='html'?/<([a-z][\w-]*)(?:\s[^<>]*)?>$/i.exec(v.slice(Math.max(ls,a-200),a)):null,
+    isTag=!!tg&&!VOID.test(tg[1]);
+  if((open&&n===PAIRS[p])||(isTag&&v.slice(b).startsWith('</'+tg[1]))){ins('\n'+ind+'  \n'+ind);const c=a+1+ind.length+2;ta.setSelectionRange(c,c)}
+  else ins('\n'+ind+(open||isTag?'  ':''))}
+
+ta.addEventListener('keydown',e=>{
+  const k=e.key,mod=e.ctrlKey||e.metaKey,v=ta.value,a=ta.selectionStart,b=ta.selectionEnd;
+  if(mod&&k.toLowerCase()==='s'||(e.altKey&&e.shiftKey&&k.toLowerCase()==='f')){e.preventDefault();format(true).then(()=>WS&&save(cur()));return}
+  if(mod||e.isComposing)return;
+  if(k==='Tab'){e.preventDefault();indent(e.shiftKey);return}
+  if(k==='Enter'&&!e.shiftKey){e.preventDefault();enter();return}
+  if(k==='Backspace'&&a===b&&a>0&&PAIRS[v[a-1]]===v[a]){e.preventDefault();ta.setSelectionRange(a-1,a+1);document.execCommand('delete');return}
+  if(k==='>'&&a===b&&lang()==='html'){
+    const m=/<([a-z][\w-]*)(?:\s[^<>]*)?$/i.exec(v.slice(Math.max(0,a-200),a));
+    if(m&&!VOID.test(m[1])&&!m[0].endsWith('/')){e.preventDefault();ins('></'+m[1]+'>');ta.setSelectionRange(a+1,a+1);return}}
+  if(a===b&&v[a]===k&&(')]}"\'`'.includes(k))){e.preventDefault();ta.setSelectionRange(a+1,a+1);return}
+  if(PAIRS[k]&&!e.altKey){
+    const q=k==='"'||k==="'"||k==='`';
+    if(a!==b){e.preventDefault();ins(k+v.slice(a,b)+PAIRS[k]);return}
+    if(q&&/[\w]/.test(v[a-1]||''))return;
+    if(/^[\s)\]}>,;]?$/.test(v[a]||'')){e.preventDefault();ins(k+PAIRS[k]);ta.setSelectionRange(a+1,a+1)}}
+});
+
+/* ---------- sidebar toggle ---------- */
+function sideOff(off){$('side').classList.toggle('off',off);S.so=off;persist()}
+$('tg').onclick=()=>sideOff(!$('side').classList.contains('off'));
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='b'){e.preventDefault();$('tg').onclick()}});
+if(S.so)$('side').classList.add('off');
+
+/* ---------- Discord presence (JS builds the text, Rust only talks to Discord) ---------- */
+function activity(){const c=cur();return{file:c?c.n:'',path:c?(c.p||c.n):'',workspace:WS?WS.name:'Scratch',lang:c?(NAMES[lang()]||'Plain text'):'',line:LN}}
+let rpcStart=Math.floor(Date.now()/1000),rpcSent=0,rpcLast='',rpcT=0,rpcOn=false,rpcStatus='';
+const rtpl=(t,a)=>t.replace(/\{(\w+)\}/g,(m,k)=>k in a?(a[k]===''||a[k]==null?(k==='file'?'nothing':''):String(a[k])):m);
+function pushActivity(ms){if(!srv)return;clearTimeout(rpcT);rpcT=setTimeout(rpcSync,ms==null?1500:ms)}
+function setRpcStatus(){$('rpcs').textContent=S.rpc.enabled?'Discord: '+(rpcStatus||'\u2026'):''}
+async function rpcSync(){
+  const r=S.rpc;
+  if(!r.enabled||!r.client_id.trim()){if(rpcOn){rpcOn=false;rpcLast='';await inv('rpc_clear').catch(()=>{})}rpcStatus='';setRpcStatus();return}
+  const a=activity(),t=k=>{const v=rtpl(r[k],a).trim().slice(0,128);return v.length>=2?v:null},im=k=>r[k].trim()||null;
+  const p={clientId:r.client_id.trim(),details:t('details'),state:t('state'),largeImage:im('large_image'),largeText:t('large_text'),smallImage:im('small_image'),smallText:t('small_text'),
+    buttonLabel:r.btn_label.trim()||null,buttonUrl:/^https?:\/\//.test(r.btn_url)?r.btn_url:null,start:r.timer?rpcStart:null},key=JSON.stringify(p);
+  if(rpcOn&&key===rpcLast)return;
+  const wait=15000-(Date.now()-rpcSent);if(wait>0){rpcT=setTimeout(rpcSync,wait+100);return} // Discord allows 1 update / 15s
+  try{await inv('rpc_update',{p});rpcLast=key;rpcSent=Date.now();rpcOn=true;rpcStatus='connected'}
+  catch(e){rpcOn=false;rpcStatus=msg(e);rpcT=setTimeout(rpcSync,8000)}
+  setRpcStatus()}
+
+const RF=[['client_id','Application (client) ID','123456789012345678'],['details','Details (top line)','Editing {file}'],['state','State (second line)','in {workspace}'],
+  ['large_image','Large image key',''],['large_text','Large image hover text',''],['small_image','Small image key',''],['small_text','Small image hover text',''],
+  ['btn_label','Button label (optional)',''],['btn_url','Button URL (https://\u2026)','']];
+function fieldEl(k,label,val,ph){const w=document.createElement('label');w.className='fld';const s=document.createElement('span');s.textContent=label;
+  const i=document.createElement('input');i.type='text';i.id='r_'+k;i.value=val||'';i.placeholder=ph||'';w.append(s,i);return w}
+function checkEl(k,label,val){const w=document.createElement('label');w.className='sw';w.style.marginBottom='10px';
+  const i=document.createElement('input');i.type='checkbox';i.id='r_'+k;i.checked=!!val;w.append(i,label);return w}
+$('rpcb').onclick=()=>{const r=S.rpc,f=$('rpcf');f.innerHTML='';
+  f.append(checkEl('enabled','Enable Discord presence',r.enabled));
+  RF.forEach(([k,l,ph])=>f.append(fieldEl(k,l,r[k],ph)));
+  f.append(checkEl('timer','Show elapsed time',r.timer));
+  $('dlg').showModal()};
+$('rc').onclick=()=>$('dlg').close();
+$('rs').onclick=()=>{const o={enabled:$('r_enabled').checked,timer:$('r_timer').checked};RF.forEach(([k])=>o[k]=$('r_'+k).value.trim());
+  S.rpc={...S.rpc,...o};persist();$('dlg').close();rpcLast='';rpcStatus='';setRpcStatus();pushActivity(100)};
+
+/* ---------- boot ---------- */
+openFile(S.i);
+srv=!!(T&&T.core&&T.dialog);
+document.body.classList.toggle('srv',srv);
+setRpcStatus();
+if(!srv)renderTree();
+else{fillSel();(S.lastWs&&S.ws.some(w=>w.path===S.lastWs)?setWs(S.lastWs):Promise.resolve(renderTree())).then(()=>pushActivity(500))}
+</script>
+</body>
+</html>
